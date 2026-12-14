@@ -4,8 +4,9 @@
   "dependencies": [],
   "documentation": "https://github.com/romedtino/simple-wyze-vac",
   "domain": "simple_wyze_vac",
+  "homeassistant": "2026.3.0",
   "iot_class": "cloud_polling",
   "name": "Simple Wyze Vacuum",
-  "requirements": ["wyze-sdk==2.3.7"],
-  "version": "1.9.6"
+  "requirements": ["wyze-sdk==2.3.18"],
+  "version": "2.0.0"
 }
