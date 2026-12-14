@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
 import voluptuous as vol
+from requests.exceptions import HTTPError
 
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -59,10 +61,48 @@ def _validate_credentials(user_input: dict[str, Any]) -> None:
     list(client.vacuums.list())
 
 
+def _http_error_detail(err: HTTPError) -> str:
+    """Best-effort extraction of the response body from a requests HTTPError.
+
+    wyze-sdk raises the raw ``requests`` HTTPError from ``raise_for_status()``
+    before parsing the body, so Wyze's own error message (which explains *why*
+    the request was rejected) would otherwise be lost.
+    """
+    response = getattr(err, "response", None)
+    if response is None:
+        return ""
+    try:
+        body = response.json()
+    except ValueError:
+        return (response.text or "").strip()
+    if isinstance(body, dict):
+        # Wyze errors commonly nest the human-readable message.
+        for key in ("message", "msg", "error", "error_message", "error_description"):
+            value = body.get(key)
+            if isinstance(value, str) and value:
+                return value
+        try:
+            return json.dumps(body)
+        except (TypeError, ValueError):
+            pass
+    return str(body)
+
+
 def _map_login_error(err: Exception) -> str:
     """Map a wyze-sdk exception to a config-flow error key."""
     if isinstance(err, WyzeClientConfigurationError):
         return "connection_error"
+    if isinstance(err, HTTPError):
+        status = err.response.status_code if err.response is not None else None
+        detail = _http_error_detail(err)
+        _LOGGER.error(
+            "Wyze login rejected (HTTP %s): %s", status, detail or "<no body>"
+        )
+        # 400/401/403 from the login endpoint mean the credentials or the API
+        # key pair were rejected, not a connectivity problem.
+        if status in (400, 401, 403):
+            return "invalid_auth"
+        return "cannot_connect"
     if isinstance(err, WyzeClientError):
         _LOGGER.error("Wyze login failed: %s", err)
         return "cannot_connect"

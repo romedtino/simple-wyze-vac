@@ -101,6 +101,64 @@ async def test_user_step_login_failure(hass: HomeAssistant) -> None:
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+async def test_user_step_invalid_auth_from_http_error(hass: HomeAssistant) -> None:
+    """A 400/401/403 from Wyze maps to invalid_auth, not a generic unknown."""
+    from requests.exceptions import HTTPError
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+
+    class _FakeResponse:
+        status_code = 400
+        text = '{"code": 400, "message": "invalid password"}'
+
+        def json(self) -> dict:
+            return {"code": 400, "message": "invalid password"}
+
+    def _fail_validate(_input: dict) -> None:
+        raise HTTPError("400 Client Error", response=_FakeResponse())
+
+    with patch(
+        "custom_components.simple_wyze_vac.config_flow._validate_credentials",
+        new=_fail_validate,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=dict(VALID_INPUT)
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+
+
+async def test_http_error_5xx_maps_to_cannot_connect(hass: HomeAssistant) -> None:
+    """A server-side 5xx is a connectivity problem, not invalid credentials."""
+    from requests.exceptions import HTTPError
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+
+    class _FakeResponse:
+        status_code = 503
+        text = "service unavailable"
+
+        def json(self):
+            raise ValueError("not json")
+
+    def _fail_validate(_input: dict) -> None:
+        raise HTTPError("503 Server Error", response=_FakeResponse())
+
+    with patch(
+        "custom_components.simple_wyze_vac.config_flow._validate_credentials",
+        new=_fail_validate,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=dict(VALID_INPUT)
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
 async def test_user_step_configuration_error(hass: HomeAssistant) -> None:
     """Wyze SDK configuration problems map to connection_error."""
     result = await hass.config_entries.flow.async_init(
