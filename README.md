@@ -16,6 +16,7 @@
   * [Upgrading from 1.x](#upgrading-from-1x)
   * [Implementing vacuum-card](#implementing-vacuum-card)
   * [TOTP](#totp)
+  * [Development](#development)
   * [Shoutouts](#shoutouts)
 
 ## General
@@ -284,6 +285,20 @@ specifically [mintotp](https://github.com/susam/mintotp) which works great!
 6. Enter your `username`, `password`, `key_id`, `api_key` and for TOTP, copy
    the Base32 SECRET you got from the Wyze app
 7. `Submit` and you should now be authenticated with 2FA enabled!
+
+## Development
+
+Ways to test changes without touching a production instance:
+
+- **Automated tests** — `pip install -r requirements.test.txt`, then
+  `pytest`. The suite covers the config flow, the auth ladder, the
+  coordinator and the vacuum entity (including end-to-end service calls).
+- **Sandbox Home Assistant instance** — `docker compose up -d` (or
+  `podman-compose up -d`) starts Home Assistant in a container with this
+  repository's integration mounted read-only, in its own config directory
+  (`./config`, git-ignored). Open http://localhost:8123, run onboarding,
+  and add *Simple Wyze Vac*. Edit code, then `docker compose restart` to
+  pick changes up. See the comments in `docker-compose.yml`.
 
 ## Shoutouts
 
