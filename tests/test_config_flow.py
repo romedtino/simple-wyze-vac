@@ -3,6 +3,7 @@
 import time
 from unittest.mock import patch
 
+import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntryState
 from homeassistant.const import CONF_API_KEY, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
@@ -161,8 +162,10 @@ async def test_http_error_5xx_maps_to_cannot_connect(hass: HomeAssistant) -> Non
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_http_error_429_maps_to_rate_limited(hass: HomeAssistant) -> None:
-    """Wyze login throttling maps to a dedicated rate_limited error."""
+async def test_http_error_429_maps_to_rate_limited(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Wyze login throttling maps to rate_limited and logs its limit headers."""
     from requests.exceptions import HTTPError
 
     result = await hass.config_entries.flow.async_init(
@@ -172,7 +175,10 @@ async def test_http_error_429_maps_to_rate_limited(hass: HomeAssistant) -> None:
     class _FakeResponse:
         status_code = 429
         text = ""
-        headers = {"Retry-After": "900"}
+        headers = {
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset-by": "Mon Dec 15 00:16:00 UTC 2026",
+        }
 
         def json(self):
             raise ValueError("not json")
@@ -180,15 +186,20 @@ async def test_http_error_429_maps_to_rate_limited(hass: HomeAssistant) -> None:
     def _fail_validate(_input: dict) -> None:
         raise HTTPError("429 Too Many Requests", response=_FakeResponse())
 
-    with patch(
-        "custom_components.simple_wyze_vac.config_flow._validate_credentials",
-        new=_fail_validate,
+    with (
+        patch(
+            "custom_components.simple_wyze_vac.config_flow._validate_credentials",
+            new=_fail_validate,
+        ),
+        caplog.at_level("ERROR"),
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input=dict(VALID_INPUT)
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "rate_limited"}
+    assert "x-ratelimit-remaining: 0" in caplog.text
+    assert "x-ratelimit-reset-by" in caplog.text
 
 
 async def test_user_step_configuration_error(hass: HomeAssistant) -> None:

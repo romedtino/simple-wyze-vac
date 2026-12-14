@@ -95,13 +95,22 @@ def _map_login_error(err: Exception) -> str:
     if isinstance(err, HTTPError):
         status = err.response.status_code if err.response is not None else None
         detail = _http_error_detail(err)
-        retry_after = None
+        # Wyze signals throttling with non-standard headers (see
+        # ha-wyzeapi#1032); log whatever it tells us about the limit.
+        hints = []
         if err.response is not None:
-            retry_after = err.response.headers.get("Retry-After")
+            for header in (
+                "Retry-After",
+                "x-ratelimit-remaining",
+                "x-ratelimit-reset-by",
+            ):
+                value = err.response.headers.get(header)
+                if value:
+                    hints.append(f"{header}: {value}")
         _LOGGER.error(
             "Wyze login rejected (HTTP %s)%s: %s",
             status,
-            f" (Retry-After: {retry_after})" if retry_after else "",
+            f" ({', '.join(hints)})" if hints else "",
             detail or "<no body>",
         )
         if status == 429:
