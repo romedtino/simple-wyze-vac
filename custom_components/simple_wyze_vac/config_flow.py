@@ -95,9 +95,19 @@ def _map_login_error(err: Exception) -> str:
     if isinstance(err, HTTPError):
         status = err.response.status_code if err.response is not None else None
         detail = _http_error_detail(err)
+        retry_after = None
+        if err.response is not None:
+            retry_after = err.response.headers.get("Retry-After")
         _LOGGER.error(
-            "Wyze login rejected (HTTP %s): %s", status, detail or "<no body>"
+            "Wyze login rejected (HTTP %s)%s: %s",
+            status,
+            f" (Retry-After: {retry_after})" if retry_after else "",
+            detail or "<no body>",
         )
+        if status == 429:
+            # Wyze rate-limits logins per account/IP; retrying sooner only
+            # makes it worse.
+            return "rate_limited"
         # 400/401/403 from the login endpoint mean the credentials or the API
         # key pair were rejected, not a connectivity problem.
         if status in (400, 401, 403):

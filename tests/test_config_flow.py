@@ -112,6 +112,7 @@ async def test_user_step_invalid_auth_from_http_error(hass: HomeAssistant) -> No
     class _FakeResponse:
         status_code = 400
         text = '{"code": 400, "message": "invalid password"}'
+        headers: dict[str, str] = {}
 
         def json(self) -> dict:
             return {"code": 400, "message": "invalid password"}
@@ -141,6 +142,7 @@ async def test_http_error_5xx_maps_to_cannot_connect(hass: HomeAssistant) -> Non
     class _FakeResponse:
         status_code = 503
         text = "service unavailable"
+        headers: dict[str, str] = {}
 
         def json(self):
             raise ValueError("not json")
@@ -157,6 +159,36 @@ async def test_http_error_5xx_maps_to_cannot_connect(hass: HomeAssistant) -> Non
         )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_http_error_429_maps_to_rate_limited(hass: HomeAssistant) -> None:
+    """Wyze login throttling maps to a dedicated rate_limited error."""
+    from requests.exceptions import HTTPError
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+
+    class _FakeResponse:
+        status_code = 429
+        text = ""
+        headers = {"Retry-After": "900"}
+
+        def json(self):
+            raise ValueError("not json")
+
+    def _fail_validate(_input: dict) -> None:
+        raise HTTPError("429 Too Many Requests", response=_FakeResponse())
+
+    with patch(
+        "custom_components.simple_wyze_vac.config_flow._validate_credentials",
+        new=_fail_validate,
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=dict(VALID_INPUT)
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "rate_limited"}
 
 
 async def test_user_step_configuration_error(hass: HomeAssistant) -> None:

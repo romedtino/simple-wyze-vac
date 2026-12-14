@@ -29,6 +29,7 @@
             "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
             "connection_error": "Could not reach the Wyze API. Check your internet connection and try again.",
             "invalid_auth": "Wyze rejected the sign-in. Check your email/password and the API key pair from developer.wyze.com, then try again. The exact reason is in the Home Assistant log.",
+            "rate_limited": "Wyze is rate-limiting login attempts for this account. Wait at least 30 minutes before trying again — repeated attempts extend the block.",
             "timeout": "The Wyze API did not respond in time. Try again.",
             "unknown": "[%key:common::config_flow::error::unknown%]"
         },
