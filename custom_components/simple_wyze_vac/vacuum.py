@@ -159,16 +159,7 @@ class WyzeVacuum(CoordinatorEntity[WyzeVacuumCoordinator], StateVacuumEntity):
         if self.coordinator.data is None:
             return data
 
-        vacuum = self._vacuum
-        if vacuum is not None and vacuum.supplies is not None:
-            for name in ("filter", "main_brush", "side_brush"):
-                supply = getattr(vacuum.supplies, name, None)
-                # ``remaining`` raises when ``usage`` was never reported,
-                # so check usage first.
-                if supply is not None and supply.usage is not None:
-                    # Remaining service life, in hours.
-                    data[name] = supply.remaining
-
+        # Consumable life lives in dedicated sensor entities, not here.
         record = self.coordinator.data.last_clean.get(self._mac)
         if record is not None:
             if record.clean_size is not None:

@@ -11,6 +11,7 @@ from homeassistant.components.vacuum import (
     VacuumActivity,
 )
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -129,10 +130,8 @@ async def test_battery_level(hass: HomeAssistant, voltage, expected) -> None:
 
 
 async def test_extra_state_attributes(hass: HomeAssistant) -> None:
-    """Supplies, last-clean record and maps end up in the state attributes."""
-    # Usage hours against the SDK's max-hours table (filter 150h, main
-    # brush 300h, side brush 200h); remaining life is max_hours - usage.
-    vacuum = make_vacuum(filter=137.5, main_brush=280.0, side_brush=192.0)
+    """Last-clean record and maps end up in the state attributes."""
+    vacuum = make_vacuum()
 
     record = VacuumSweepRecord(
         started=datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
@@ -153,9 +152,10 @@ async def test_extra_state_attributes(hass: HomeAssistant) -> None:
     entity, *_ = _make_entity(hass, data)
 
     attributes = entity.extra_state_attributes
-    assert attributes["filter"] == 12.5
-    assert attributes["main_brush"] == 20.0
-    assert attributes["side_brush"] == 8.0
+    # Consumable life moved to dedicated sensor entities (test_sensor.py).
+    assert "filter" not in attributes
+    assert "main_brush" not in attributes
+    assert "side_brush" not in attributes
     assert attributes["last_clean_size"] == 123
     assert attributes["last_clean_duration"] == 32
     assert attributes["last_cleaned"] == "2026-12-01T10:30:00+00:00"
@@ -479,7 +479,19 @@ async def test_services_end_to_end(hass: HomeAssistant) -> None:
     # RegistryEntry.platform is the integration domain; the component
     # domain lives in the entity_id prefix.
     vacuum_entity = next(e for e in entities if e.entity_id.startswith("vacuum."))
-    battery_entity = next(e for e in entities if e.entity_id.startswith("sensor."))
+    battery_entity = next(
+        e for e in entities if e.unique_id == f"{TEST_MAC}_battery"
+    )
+    consumables = {
+        e.unique_id
+        for e in entities
+        if e.entity_id.startswith("sensor.") and e.unique_id != f"{TEST_MAC}_battery"
+    }
+    assert consumables == {
+        f"{TEST_MAC}_filter",
+        f"{TEST_MAC}_main_brush",
+        f"{TEST_MAC}_side_brush",
+    }
     entity_id = vacuum_entity.entity_id
 
     # Count refresh requests; the coordinator debounces actual refreshes,
@@ -500,6 +512,10 @@ async def test_services_end_to_end(hass: HomeAssistant) -> None:
     assert state is not None
     assert state.state == VacuumActivity.DOCKED
     assert hass.states.get(battery_entity.entity_id).state == "85"
+    # The default fake never reports consumable usage: unknown, not a
+    # fabricated full lifespan.
+    filter_entity = next(e for e in entities if e.unique_id == f"{TEST_MAC}_filter")
+    assert hass.states.get(filter_entity.entity_id).state == STATE_UNKNOWN
 
     await hass.services.async_call(
         "vacuum", "start", {"entity_id": entity_id}, blocking=True

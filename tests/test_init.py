@@ -35,6 +35,9 @@ async def test_setup_creates_entities_on_one_device(hass: HomeAssistant) -> None
     assert {entity.unique_id for entity in entities} == {
         TEST_MAC,
         f"{TEST_MAC}_battery",
+        f"{TEST_MAC}_filter",
+        f"{TEST_MAC}_main_brush",
+        f"{TEST_MAC}_side_brush",
         f"{TEST_MAC}_map",
     }
 

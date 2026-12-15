@@ -93,7 +93,7 @@ entities.
 - Room cleaning via HA areas ([segments](#cleaning-rooms-areas))
 - Battery level sensor
 - Camera entity showing the latest vacuum map
-- Consumable lifespan (filter, main brush, side brush)
+- Consumable lifespan sensors (filter, main brush, side brush)
 - Last clean stats (size, duration, timestamp)
 - Map switching (`set_current_map` service)
 - TOTP two-factor authentication
@@ -107,6 +107,9 @@ Each Wyze vacuum gets one device with:
 | ------ | ----------- |
 | `vacuum.<name>` | The vacuum itself |
 | `sensor.<name>_battery` | Battery level (%) |
+| `sensor.<name>_filter` | Filter service life left (hours) |
+| `sensor.<name>_main_brush` | Main brush service life left (hours) |
+| `sensor.<name>_side_brush` | Side brush service life left (hours) |
 | `camera.<name>_map` | Latest map image, refreshed on every update |
 
 ## Authentication
@@ -183,11 +186,38 @@ target:
 The `camera.<name>_map` entity always shows the image of the *current* map as
 downloaded by the latest update.
 
+## Consumable sensors
+
+Each vacuum gets three sensors reporting the remaining service life in
+hours: `sensor.<name>_filter`, `sensor.<name>_main_brush` and
+`sensor.<name>_side_brush`. Wyze tracks usage hours; the remaining life
+is derived from the SDK's service-life table (filter 150 h, main brush
+300 h, side brush 200 h). Resetting a part in the Wyze app zeroes its
+usage counter, and the sensor value jumps back up accordingly.
+
+A typical reminder automation:
+
+```yaml
+automation:
+  - triggers:
+      - trigger: numeric_state
+        entity_id:
+          - sensor.theovac_filter
+          - sensor.theovac_main_brush
+          - sensor.theovac_side_brush
+        below: 10
+    actions:
+      - action: notify.notify
+        data:
+          message: >-
+            {{ trigger.to_state.attributes.friendly_name }} is down to
+            {{ trigger.to_state.state }} hours of service life.
+```
+
 ## Vacuum attributes
 
 The vacuum entity exposes:
 
-- `filter`, `main_brush`, `side_brush` — remaining service life in hours
 - `last_clean_size` — size of the last clean (sq.ft.)
 - `last_clean_duration` — duration of the last clean (minutes)
 - `last_cleaned` — start timestamp of the last clean
@@ -212,16 +242,18 @@ commands and Home Assistant restarts.
 
 ## Upgrading from 1.x
 
-Two 1.x features were removed in favor of native Home Assistant
-functionality:
+Three 1.x features changed in 2.0.0:
 
-- **Room toggle switches** (`switch.swv_*`) — replaced by vacuum segments +
-  HA areas (see [Cleaning rooms](#cleaning-rooms-areas)).
-- **`simple_wyze_vac.sweep_rooms` service** — replaced by `vacuum.clean_area`.
+- **Room toggle switches** (`switch.swv_*`) — removed; replaced by vacuum
+  segments + HA areas (see [Cleaning rooms](#cleaning-rooms-areas)).
+- **`simple_wyze_vac.sweep_rooms` service** — removed; replaced by
+  `vacuum.clean_area`.
+- **Consumable attributes** (`filter`, `main_brush`, `side_brush`) — moved
+  to dedicated sensor entities so they can be graphed and automated on.
 
-If you had automations using those, rewrite them with `vacuum.clean_area` and
-area IDs. Existing config entries keep working as-is; you will need to map
-your rooms to areas once after upgrading.
+If you had automations using the switches or the service, rewrite them with
+`vacuum.clean_area` and area IDs. Existing config entries keep working
+as-is; you will need to map your rooms to areas once after upgrading.
 
 ## Implementing vacuum-card
 
@@ -239,13 +271,13 @@ show_name: true
 compact_view: false
 stats:
     default:
-      - attribute: filter
+      - entity_id: sensor.theovac_filter
         unit: hours
         subtitle: Filter
-      - attribute: side_brush
+      - entity_id: sensor.theovac_side_brush
         unit: hours
         subtitle: Side brush
-      - attribute: main_brush
+      - entity_id: sensor.theovac_main_brush
         unit: hours
         subtitle: Main brush
 ```
