@@ -238,8 +238,12 @@ class SimpleWyzeVacConfigFlow(ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Get the options flow for this handler."""
-        return SimpleWyzeVacOptionsFlow(config_entry)
+        """Get the options flow for this handler.
+
+        OptionsFlow exposes the entry via the ``config_entry`` property
+        (since HA 2024.12); it takes no constructor arguments.
+        """
+        return SimpleWyzeVacOptionsFlow()
 
 
 class SimpleWyzeVacOptionsFlow(OptionsFlow):

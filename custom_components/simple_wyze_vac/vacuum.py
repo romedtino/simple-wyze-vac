@@ -118,7 +118,9 @@ class WyzeVacuum(CoordinatorEntity[WyzeVacuumCoordinator], StateVacuumEntity):
         vacuum = self._vacuum
         if vacuum is None:
             return None
-        return wyze_mode_to_activity(vacuum.mode)
+        # The SDK property raises AttributeError when Wyze never reported a
+        # mode, hence getattr with a default.
+        return wyze_mode_to_activity(getattr(vacuum, "mode", None))
 
     @property
     def fan_speed(self) -> str | None:
@@ -316,7 +318,8 @@ class WyzeVacuum(CoordinatorEntity[WyzeVacuumCoordinator], StateVacuumEntity):
         await self._async_call(
             lambda: self._auth.client.vacuums.set_suction_level(
                 device_mac=self._mac,
-                device_model=vacuum.model,
+                # The SDK hangs the model string off the product, not the device.
+                device_model=vacuum.product.model,
                 suction_level=level,
             )
         )

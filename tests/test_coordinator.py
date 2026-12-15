@@ -50,8 +50,12 @@ def test_parse_scan_interval(value: str | None, expected: timedelta) -> None:
         (VacuumMode.PAUSED, VacuumActivity.PAUSED),
         (VacuumMode.PAUSE, VacuumActivity.PAUSED),
         (VacuumMode.QUICK_MAPPING_PAUSED, VacuumActivity.PAUSED),
+        # Wyze never reported a mode: render "unknown", don't guess.
+        (None, None),
     ],
 )
-def test_wyze_mode_to_activity(mode: VacuumMode, expected: VacuumActivity) -> None:
+def test_wyze_mode_to_activity(
+    mode: VacuumMode | None, expected: VacuumActivity | None
+) -> None:
     """Wyze modes map onto HA vacuum activities as designed."""
     assert wyze_mode_to_activity(mode) is expected

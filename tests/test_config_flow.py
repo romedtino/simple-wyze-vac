@@ -11,7 +11,13 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from wyze_sdk.errors import WyzeClientConfigurationError, WyzeClientError
 
-from custom_components.simple_wyze_vac.const import CONF_KEY_ID, CONF_TOTP, DOMAIN
+from custom_components.simple_wyze_vac.const import (
+    CONF_KEY_ID,
+    CONF_POLLING,
+    CONF_TOTP,
+    DOMAIN,
+    WYZE_SCAN_INTERVAL,
+)
 
 from tests.common import TEST_ENTRY_DATA, make_entry_data, patched_wyze_setup
 
@@ -343,3 +349,28 @@ async def test_reauth_flow_login_failure(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reauth_confirm"
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_options_flow_updates_polling_settings(hass: HomeAssistant) -> None:
+    """The options flow opens and stores the polling settings.
+
+    Regression test for the sandbox crash: HA instantiates the options
+    flow without arguments — the entry is available through the
+    ``config_entry`` property — so passing the entry to the constructor
+    raised a TypeError.
+    """
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data=make_entry_data())
+    entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={CONF_POLLING: True, WYZE_SCAN_INTERVAL: "01:30:00"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {CONF_POLLING: True, WYZE_SCAN_INTERVAL: "01:30:00"}

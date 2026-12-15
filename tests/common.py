@@ -1,8 +1,14 @@
 """Shared helpers for simple_wyze_vac tests."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-from wyze_sdk.models.devices import VacuumMode, VacuumSuctionLevel
+from wyze_sdk.models.devices import (
+    Vacuum,
+    VacuumMapRoom,
+    VacuumMode,
+    VacuumSuctionLevel,
+)
+from wyze_sdk.models.devices.vacuums import VacuumMapSummary
 
 from custom_components.simple_wyze_vac.coordinator import WyzeVacuumData
 
@@ -52,60 +58,77 @@ def patched_wyze_setup(*, connect=None, update=None):
         ),
     )
 
-TEST_MAC = "JA_RO2_ABCDEF123456"
-
 
 def make_vacuum(
     mac: str = TEST_MAC,
     nickname: str = "Wyze Vacuum",
     model: str = "JA_RO2",
-    mode: VacuumMode = VacuumMode.IDLE,
+    mode: VacuumMode | None = VacuumMode.IDLE,
     voltage: int | None = 85,
-) -> MagicMock:
-    """Return a fake wyze_sdk Vacuum with the attributes we use."""
-    vacuum = MagicMock()
-    vacuum.mac = mac
-    vacuum.nickname = nickname
-    vacuum.model = model
-    vacuum.mode = mode
-    vacuum.voltage = voltage
+    clean_level: VacuumSuctionLevel | None = None,
+    filter: float | None = None,
+    main_brush: float | None = None,
+    side_brush: float | None = None,
+) -> Vacuum:
+    """Return a real wyze_sdk Vacuum built from wire-format values.
 
-    supplies = MagicMock()
-    supplies.filter = None
-    supplies.main_brush = None
-    supplies.side_brush = None
-    vacuum.supplies = supplies
-    return vacuum
+    The fakes are real SDK objects on purpose. The integration reads
+    ``vacuum.product.model`` (there is no ``vacuum.model``), and the SDK
+    silently yields unset attributes when handed an enum where it expects
+    a raw integer code — so enums are converted to their first wire code
+    here. ``mode=None`` simulates Wyze never reporting a mode, which
+    makes the SDK raise AttributeError on ``.mode`` (the integration
+    guards with getattr).
+    """
+    kwargs: dict = {
+        "mac": mac,
+        "nickname": nickname,
+        "product_model": model,
+    }
+    if mode is not None:
+        kwargs["mode"] = mode.codes[0]
+    if voltage is not None:
+        # Wyze's battery pid is spelled "battary" in the SDK.
+        kwargs["battary"] = voltage
+    if clean_level is not None:
+        kwargs["clean_level"] = clean_level.code
+    if filter is not None:
+        kwargs["filter"] = filter
+    if main_brush is not None:
+        kwargs["main_brush"] = main_brush
+    if side_brush is not None:
+        kwargs["side_brush"] = side_brush
+    return Vacuum(**kwargs)
 
 
-def make_room(room_id: int, name: str) -> MagicMock:
-    """Return a fake VacuumMapRoom."""
-    room = MagicMock()
-    room.id = room_id
-    room.name = name
-    return room
+def make_room(room_id: int, name: str | None) -> VacuumMapRoom:
+    """Return a real VacuumMapRoom."""
+    return VacuumMapRoom(id=room_id, name=name)
 
 
 def make_map_summary(
     map_id: int = 1,
     name: str = "Main",
-    rooms: list | None = None,
+    rooms: list[VacuumMapRoom] | None = None,
     is_current: bool = True,
-    img_url: str = "",
-) -> MagicMock:
-    """Return a fake VacuumMapSummary."""
-    summary = MagicMock()
-    summary.id = map_id
-    summary.name = name
-    summary.rooms = rooms if rooms is not None else []
-    summary.is_current = is_current
-    summary.img_url = img_url
-    return summary
+    img_url: str | None = None,
+) -> VacuumMapSummary:
+    """Return a real VacuumMapSummary.
 
-
-def make_suction_level(code: int) -> VacuumSuctionLevel:
-    """Return the VacuumSuctionLevel for a Wyze clean-level code."""
-    for level in VacuumSuctionLevel:
-        if level.code == code:
-            return level
-    raise ValueError(f"No suction level for code {code}")
+    Rooms travel through ``room_info_list`` exactly as the Wyze API
+    delivers them. Note that the real object reports ``rooms is None``
+    for an empty or missing room list; the integration guards with
+    ``or []``.
+    """
+    room_info_list = (
+        [{"room_id": room.id, "room_name": room.name} for room in rooms]
+        if rooms
+        else None
+    )
+    return VacuumMapSummary(
+        map_id=map_id,
+        user_map_name=name,
+        current_map=is_current,
+        img_url=img_url,
+        room_info_list=room_info_list,
+    )

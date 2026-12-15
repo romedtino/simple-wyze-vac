@@ -77,8 +77,15 @@ def parse_scan_interval(value: str | None) -> timedelta:
     return DEFAULT_SCAN_INTERVAL
 
 
-def wyze_mode_to_activity(mode: VacuumMode) -> VacuumActivity:
-    """Map a Wyze vacuum mode onto a Home Assistant vacuum activity."""
+def wyze_mode_to_activity(mode: VacuumMode | None) -> VacuumActivity | None:
+    """Map a Wyze vacuum mode onto a Home Assistant vacuum activity.
+
+    ``None`` means Wyze never reported a mode — the SDK leaves the attribute
+    unset in that case. HA renders it as "unknown", which is more honest
+    than guessing "error".
+    """
+    if mode is None:
+        return None
     if mode in (
         VacuumMode.SWEEPING,
         VacuumMode.CLEANING,
@@ -115,7 +122,8 @@ def device_info_for(vacuum: Vacuum) -> DeviceInfo:
         identifiers={(DOMAIN, vacuum.mac)},
         name=vacuum.nickname,
         manufacturer="Wyze Inc.",
-        model=vacuum.model,
+        # The SDK hangs the model string off the product, not the device.
+        model=vacuum.product.model,
         serial_number=vacuum.mac,
     )
 
@@ -158,7 +166,9 @@ class WyzeVacuumCoordinator(DataUpdateCoordinator[WyzeVacuumData]):
         previous: dict[str, VacuumActivity] = {}
         if self.data is not None:
             previous = {
-                mac: wyze_mode_to_activity(vac.mode)
+                # The SDK property raises AttributeError when Wyze never
+                # reported a mode, hence getattr with a default.
+                mac: wyze_mode_to_activity(getattr(vac, "mode", None))
                 for mac, vac in self.data.status.items()
             }
 
@@ -176,7 +186,7 @@ class WyzeVacuumCoordinator(DataUpdateCoordinator[WyzeVacuumData]):
         for vacuum in vacuums:
             mac = vacuum.mac
             known = mac in previous
-            activity = wyze_mode_to_activity(status[mac].mode)
+            activity = wyze_mode_to_activity(getattr(status[mac], "mode", None))
             just_finished = (
                 not known
                 or (previous.get(mac) in _ACTIVE_ACTIVITIES and activity is VacuumActivity.DOCKED)

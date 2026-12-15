@@ -17,7 +17,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from wyze_sdk.errors import WyzeApiError, WyzeClientError
-from wyze_sdk.models.devices import VacuumMode, VacuumSuctionLevel
+from wyze_sdk.models.devices import (
+    VacuumMapRoom,
+    VacuumMode,
+    VacuumSuctionLevel,
+)
+from wyze_sdk.models.devices.vacuums import VacuumSweepRecord
 
 from custom_components.simple_wyze_vac.const import DOMAIN
 from custom_components.simple_wyze_vac.coordinator import (
@@ -59,7 +64,9 @@ def _make_entity(
     return vacuum, coordinator, auth, entry
 
 
-def _data_with_map(rooms: list[MagicMock], is_current: bool = True) -> WyzeVacuumData:
+def _data_with_map(
+    rooms: list[VacuumMapRoom], is_current: bool = True
+) -> WyzeVacuumData:
     """Return coordinator data whose current map has the given rooms."""
     return WyzeVacuumData(
         status={TEST_MAC: make_vacuum()},
@@ -78,9 +85,14 @@ def _data_with_map(rooms: list[MagicMock], is_current: bool = True) -> WyzeVacuu
         (VacuumMode.IDLE, VacuumActivity.DOCKED),
         (VacuumMode.SWEEPING, VacuumActivity.CLEANING),
         (VacuumMode.PAUSED, VacuumActivity.PAUSED),
+        # Wyze never reported a mode: the SDK leaves the attribute unset
+        # and the entity renders "unknown" instead of guessing.
+        (None, None),
     ],
 )
-async def test_activity(hass: HomeAssistant, mode: VacuumMode, expected) -> None:
+async def test_activity(
+    hass: HomeAssistant, mode: VacuumMode | None, expected
+) -> None:
     """The entity activity follows the vacuum mode from coordinator data."""
     vacuum = make_vacuum(mode=mode)
     entity, *_ = _make_entity(hass, WyzeVacuumData(status={TEST_MAC: vacuum}))
@@ -103,8 +115,7 @@ async def test_activity_without_data(hass: HomeAssistant) -> None:
 )
 async def test_fan_speed(hass: HomeAssistant, level, expected) -> None:
     """The fan speed reflects the last reported clean level."""
-    vacuum = make_vacuum()
-    vacuum.clean_level = level
+    vacuum = make_vacuum(clean_level=level)
     entity, *_ = _make_entity(hass, WyzeVacuumData(status={TEST_MAC: vacuum}))
     assert entity.fan_speed == expected
 
@@ -119,17 +130,15 @@ async def test_battery_level(hass: HomeAssistant, voltage, expected) -> None:
 
 async def test_extra_state_attributes(hass: HomeAssistant) -> None:
     """Supplies, last-clean record and maps end up in the state attributes."""
-    vacuum = make_vacuum()
-    for name, remaining in (("filter", 12.5), ("main_brush", 20.0), ("side_brush", 8.0)):
-        supply = MagicMock()
-        supply.usage = 100.0
-        supply.remaining = remaining
-        setattr(vacuum.supplies, name, supply)
+    # Usage hours against the SDK's max-hours table (filter 150h, main
+    # brush 300h, side brush 200h); remaining life is max_hours - usage.
+    vacuum = make_vacuum(filter=137.5, main_brush=280.0, side_brush=192.0)
 
-    record = MagicMock()
-    record.clean_size = 123.456
-    record.clean_time = 32
-    record.started = datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc)
+    record = VacuumSweepRecord(
+        started=datetime(2026, 12, 1, 10, 30, tzinfo=timezone.utc),
+        clean_time=32,
+        clean_size=1147,  # raw API value; the SDK converts to sq.ft.
+    )
 
     data = WyzeVacuumData(
         status={TEST_MAC: vacuum},
@@ -147,7 +156,7 @@ async def test_extra_state_attributes(hass: HomeAssistant) -> None:
     assert attributes["filter"] == 12.5
     assert attributes["main_brush"] == 20.0
     assert attributes["side_brush"] == 8.0
-    assert attributes["last_clean_size"] == 123.5
+    assert attributes["last_clean_size"] == 123
     assert attributes["last_clean_duration"] == 32
     assert attributes["last_cleaned"] == "2026-12-01T10:30:00+00:00"
     assert attributes["maps"] == [
@@ -362,7 +371,9 @@ async def test_command_non_auth_error_propagates(hass: HomeAssistant) -> None:
 # ----------------------------------------------------------------------
 
 
-def _entity_with_last_seen(hass: HomeAssistant, rooms: list[MagicMock]):
+def _entity_with_last_seen(
+    hass: HomeAssistant, rooms: list[VacuumMapRoom]
+):
     """Build an entity with a registry entry remembering the given rooms."""
     entity, *_ = _make_entity(hass, _data_with_map(rooms))
     entity.entity_id = "vacuum.wyze_vacuum"
@@ -443,7 +454,6 @@ async def test_services_end_to_end(hass: HomeAssistant) -> None:
     entry.add_to_hass(hass)
 
     vacuum = make_vacuum()
-    vacuum.clean_level = None
     update = AsyncMock(return_value=WyzeVacuumData(status={TEST_MAC: vacuum}))
     ssl_patch, connect_patch, update_patch = patched_wyze_setup(update=update)
     with ssl_patch, connect_patch, update_patch:

@@ -1,0 +1,16 @@
+# Service descriptions for the Simple Wyze Vacuum integration.
+# Without this file HA logs "Failed to load services.yaml for integration:
+# simple_wyze_vac" when has_services() is True.
+
+set_current_map:
+  name: Set current map
+  description: >-
+    Switch the vacuum to a different saved map. Map IDs are listed in the
+    vacuum entity's "maps" state attribute.
+  fields:
+    map_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          mode: box
