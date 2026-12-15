@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pytest:
-    name: pytest
+  tests:
+    name: tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,6 +35,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.test.txt
+
+      - name: Lint (pyflakes)
+        run: pyflakes custom_components tests
 
       - name: Run pytest
         # setup.cfg supplies testpaths, asyncio_mode and --cov.

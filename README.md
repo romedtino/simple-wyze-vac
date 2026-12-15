@@ -1,5 +1,8 @@
 # Simple Wyze Vacuum for Home Assistant
 
+[![Tests](https://github.com/romedtino/simple-wyze-vac/actions/workflows/tests.yml/badge.svg)](https://github.com/romedtino/simple-wyze-vac/actions/workflows/tests.yml)
+[![Validate](https://github.com/romedtino/simple-wyze-vac/actions/workflows/validate.yml/badge.svg)](https://github.com/romedtino/simple-wyze-vac/actions/workflows/validate.yml)
+
 - [Simple Wyze Vacuum for Home Assistant](#simple-wyze-vacuum-for-home-assistant)
   * [General](#general)
   * [What's new in 2.0.0](#whats-new-in-200)
@@ -325,6 +328,9 @@ Ways to test changes without touching a production instance:
 - **Automated tests** — `pip install -r requirements.test.txt`, then
   `pytest`. The suite covers the config flow, the auth ladder, the
   coordinator and the vacuum entity (including end-to-end service calls).
+- **CI** — GitHub Actions runs pyflakes and pytest
+  (`.github/workflows/tests.yml`) and HACS repository validation
+  (`.github/workflows/validate.yml`) on pushes and pull requests.
 - **Sandbox Home Assistant instance** — `docker compose up -d` (or
   `podman-compose up -d`) starts Home Assistant in a container with this
   repository's integration mounted read-only, in its own config directory
