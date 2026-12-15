@@ -1,0 +1,37 @@
+# Sandbox Home Assistant instance for developing and testing this
+# integration — completely isolated from any production instance:
+# separate config directory (./config, git-ignored), database and
+# onboarding. Works with both Docker and rootless podman.
+#
+#   docker compose up -d          # or: podman-compose up -d
+#   docker compose logs -f        # follow Home Assistant logs
+#   docker compose restart        # pick up code edits in custom_components/
+#   docker compose down           # stop
+#
+# Full reset (wipe all sandbox state):
+#   docker compose down && rm -rf config
+#
+# The integration is bind-mounted read-only from this repository, so
+# edits on the host are live after the next restart. Open
+# http://localhost:8123 for the onboarding wizard, then add the
+# "Simple Wyze Vac" integration under Settings -> Devices & Services.
+#
+# Note: the sandbox talks to the real Wyze cloud with whatever account
+# you enter — polling is off by default, but commands actuate the real
+# vacuum.
+
+services:
+  homeassistant:
+    # Pin to the Home Assistant version you test against (this
+    # integration requires >= 2026.3). Use the :stable or :beta tags
+    # to test against other channels.
+    image: docker.io/homeassistant/home-assistant:2026.12.2
+    container_name: ha-test
+    ports:
+      - "8123:8123" # change if the port is taken on your machine
+    environment:
+      - TZ=${TZ:-UTC} # e.g. TZ=America/Los_Angeles podman-compose up -d
+    volumes:
+      - ./config:/config
+      - ./custom_components/simple_wyze_vac:/config/custom_components/simple_wyze_vac:ro
+    restart: unless-stopped

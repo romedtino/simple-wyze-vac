@@ -1,34 +1,56 @@
 {
+    "title": "Simple Wyze Vacuum",
     "config": {
-        "abort": {
-            "already_configured": "Simple Wyze Vac already configured."
-          },
-        "error": {
-            "auth_error": "Problems logging in. Please verify your username and password."
-        },
         "step": {
             "user": {
                 "title": "Wyze credentials",
+                "description": "Sign in with your Wyze account. The API key pair comes from the Wyze open platform (https://developer.wyze.com).",
                 "data": {
-                    "username": "Username",
+                    "username": "Email",
                     "password": "Password",
                     "key_id": "Wyze API Key ID",
                     "api_key": "Wyze API Auth Key",
-                    "totp": "Base32 Key (NOT THE 6 DIGITS from your Authenticator) If you dont know what this is, please leave it blank."
+                    "totp": "TOTP Base32 Key (NOT the 6-digit code from your authenticator app). Leave blank if you don't use two-factor authentication."
+                }
+            },
+            "reauth_confirm": {
+                "title": "Reauthenticate Wyze account",
+                "description": "The Wyze session for {username} is no longer valid. Re-enter your password to restore access.",
+                "data": {
+                    "username": "Email",
+                    "password": "Password",
+                    "key_id": "Wyze API Key ID",
+                    "api_key": "Wyze API Auth Key",
+                    "totp": "TOTP Base32 Key (leave blank if not used)"
                 }
             }
+        },
+        "error": {
+            "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+            "connection_error": "Could not reach the Wyze API. Check your internet connection and try again.",
+            "invalid_auth": "Wyze rejected the sign-in. Check your email/password and the API key pair from developer.wyze.com, then try again. The exact reason is in the Home Assistant log.",
+            "rate_limited": "Wyze is rate-limiting login attempts for this account. Wait at least 30 minutes before trying again — repeated attempts extend the block.",
+            "timeout": "The Wyze API did not respond in time. Try again.",
+            "unknown": "[%key:common::config_flow::error::unknown%]"
+        },
+        "abort": {
+            "already_configured": "This Wyze account is already configured.",
+            "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]"
         }
     },
     "options": {
         "step": {
             "init": {
-                "title": "Simple Wyze Vac Options",
+                "title": "Simple Wyze Vacuum options",
                 "data": {
-                  "poll": "Enable polling (True/False)",
-                  "scan_interval": "HH:MM:SS"
+                    "poll": "Enable periodic polling of the vacuum status",
+                    "scan_interval": "Polling interval (HH:MM:SS)"
+                },
+                "data_description": {
+                    "poll": "When disabled, the vacuum only refreshes after commands and Home Assistant restarts. Wyze rate-limits integrations, so polling is off by default.",
+                    "scan_interval": "How often to poll the Wyze cloud, formatted as HH:MM:SS (e.g. 04:00:00 for every four hours)."
                 }
             }
         }
-    },
-    "title": "Simple Wyze Vac"
+    }
 }
