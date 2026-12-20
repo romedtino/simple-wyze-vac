@@ -48,7 +48,7 @@ def patched_wyze_setup(*, connect=None, update=None):
             new=connect or AsyncMock(return_value=[make_vacuum()]),
         ),
         patch(
-            "custom_components.simple_wyze_vac.coordinator.WyzeVacuumCoordinator._async_update_data",
+            "custom_components.simple_wyze_vac.coordinator.WyzeVacuumCoordinator._async_fetch_data",
             new=update
             or AsyncMock(
                 return_value=WyzeVacuumData(

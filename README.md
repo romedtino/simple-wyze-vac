@@ -239,6 +239,10 @@ To enable polling:
 3. Check `Enable periodic polling of the vacuum status` and provide the
    interval. The interval value is in `HH:MM:SS` format; for example
    `00:01:00` would poll every 1 minute. The default is `04:00:00`.
+4. Optionally set `Polling interval while cleaning`. While the vacuum is
+   cleaning, returning or paused, the integration polls this often instead,
+   then drops back to the normal interval once it docks. The default is
+   `00:01:00`, and the minimum is `00:00:30`.
 
 When polling is disabled (the default), the vacuum only refreshes after
 commands and Home Assistant restarts.

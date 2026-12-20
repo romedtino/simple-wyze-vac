@@ -44,11 +44,13 @@
                 "title": "Simple Wyze Vacuum options",
                 "data": {
                     "poll": "Enable periodic polling of the vacuum status",
-                    "scan_interval": "Polling interval (HH:MM:SS)"
+                    "scan_interval": "Polling interval (HH:MM:SS)",
+                    "active_scan_interval": "Polling interval while cleaning (HH:MM:SS)"
                 },
                 "data_description": {
                     "poll": "When disabled, the vacuum only refreshes after commands and Home Assistant restarts. Wyze rate-limits integrations, so polling is off by default.",
-                    "scan_interval": "How often to poll the Wyze cloud, formatted as HH:MM:SS (e.g. 04:00:00 for every four hours)."
+                    "scan_interval": "How often to poll the Wyze cloud, formatted as HH:MM:SS (e.g. 04:00:00 for every four hours).",
+                    "active_scan_interval": "While polling is on and the vacuum is cleaning, returning or paused, poll this often instead (HH:MM:SS, minimum 00:00:30)."
                 }
             }
         }

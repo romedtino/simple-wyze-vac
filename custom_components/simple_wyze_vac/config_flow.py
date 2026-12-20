@@ -23,7 +23,14 @@ from homeassistant.helpers.selector import TextSelector, TextSelectorConfig
 from wyze_sdk import Client
 from wyze_sdk.errors import WyzeClientConfigurationError, WyzeClientError
 
-from .const import CONF_KEY_ID, CONF_POLLING, CONF_TOTP, DOMAIN, WYZE_SCAN_INTERVAL
+from .const import (
+    CONF_ACTIVE_SCAN_INTERVAL,
+    CONF_KEY_ID,
+    CONF_POLLING,
+    CONF_TOTP,
+    DOMAIN,
+    WYZE_SCAN_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -268,6 +275,12 @@ class SimpleWyzeVacOptionsFlow(OptionsFlow):
                         WYZE_SCAN_INTERVAL,
                         default=self.config_entry.options.get(
                             WYZE_SCAN_INTERVAL, "04:00:00"
+                        ),
+                    ): str,
+                    vol.Optional(
+                        CONF_ACTIVE_SCAN_INTERVAL,
+                        default=self.config_entry.options.get(
+                            CONF_ACTIVE_SCAN_INTERVAL, "00:01:00"
                         ),
                     ): str,
                 }

@@ -9,10 +9,14 @@ from homeassistant.components.vacuum.const import VacuumActivity
 from wyze_sdk.models.devices import VacuumMode
 
 from custom_components.simple_wyze_vac.coordinator import (
+    next_update_interval,
+    parse_active_scan_interval,
     parse_scan_interval,
     wyze_mode_to_activity,
 )
 from custom_components.simple_wyze_vac.const import DEFAULT_SCAN_INTERVAL
+
+from tests.common import TEST_MAC, make_vacuum
 
 
 @pytest.mark.parametrize(
@@ -59,3 +63,40 @@ def test_wyze_mode_to_activity(
 ) -> None:
     """Wyze modes map onto HA vacuum activities as designed."""
     assert wyze_mode_to_activity(mode) is expected
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("00:01:00", timedelta(minutes=1)),
+        ("00:05:00", timedelta(minutes=5)),
+        (None, timedelta(minutes=1)),
+        ("garbage", timedelta(minutes=1)),
+        ("00:00:10", timedelta(seconds=30)),  # floored to protect the rate limit
+    ],
+)
+def test_parse_active_scan_interval(value: str | None, expected: timedelta) -> None:
+    """The active interval defaults to 60 s and never drops below 30 s."""
+    assert parse_active_scan_interval(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("idle", "mode", "expected"),
+    [
+        # Polling on: speed up while the vacuum is busy, back off when docked.
+        (timedelta(hours=4), VacuumMode.CLEANING, timedelta(minutes=1)),
+        (timedelta(hours=4), VacuumMode.RETURNING_TO_CHARGE, timedelta(minutes=1)),
+        (timedelta(hours=4), VacuumMode.PAUSED, timedelta(minutes=1)),
+        (timedelta(hours=4), VacuumMode.IDLE, timedelta(hours=4)),
+        (timedelta(hours=4), None, timedelta(hours=4)),
+        # The active interval never slows down a faster idle interval.
+        (timedelta(seconds=45), VacuumMode.CLEANING, timedelta(seconds=45)),
+        # Polling off: the coordinator stays on-demand only.
+        (None, VacuumMode.CLEANING, None),
+    ],
+)
+def test_next_update_interval(
+    idle: timedelta | None, mode: VacuumMode | None, expected: timedelta | None
+) -> None:
+    """Pick the active interval only while a vacuum is cleaning, returning or paused."""
+    status = {TEST_MAC: make_vacuum(mode=mode), "OTHER": make_vacuum(mac="OTHER")}
+    assert next_update_interval(status, idle, timedelta(minutes=1)) == expected
