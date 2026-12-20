@@ -25,7 +25,12 @@ from wyze_sdk.errors import WyzeClientError
 from wyze_sdk.models.devices import Vacuum, VacuumMode
 
 from .auth import WyzeAuth, is_auth_error
-from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import (
+    DEFAULT_ACTIVE_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MIN_ACTIVE_SCAN_INTERVAL,
+)
 
 if TYPE_CHECKING:
     from wyze_sdk.models.devices.vacuums import (
@@ -54,10 +59,12 @@ class WyzeVacuumData:
     last_clean: dict[str, VacuumSweepRecord | None] = field(default_factory=dict)
 
 
-def parse_scan_interval(value: str | None) -> timedelta:
+def parse_scan_interval(
+    value: str | None, default: timedelta = DEFAULT_SCAN_INTERVAL
+) -> timedelta:
     """Parse an ``HH:MM:SS`` interval string into a timedelta.
 
-    Falls back to :data:`DEFAULT_SCAN_INTERVAL` for missing, malformed or
+    Falls back to ``default`` (:data:`DEFAULT_SCAN_INTERVAL`) for missing, malformed or
     non-positive values.
     """
     if value:
@@ -66,15 +73,49 @@ def parse_scan_interval(value: str | None) -> timedelta:
             interval = timedelta(hours=hours, minutes=minutes, seconds=seconds)
         except (ValueError, TypeError):
             _LOGGER.warning(
-                "Invalid scan interval %r; using %s", value, DEFAULT_SCAN_INTERVAL
+                "Invalid scan interval %r; using %s", value, default
             )
         else:
             if interval.total_seconds() > 0:
                 return interval
             _LOGGER.warning(
-                "Scan interval must be positive; using %s", DEFAULT_SCAN_INTERVAL
+                "Scan interval must be positive; using %s", default
             )
-    return DEFAULT_SCAN_INTERVAL
+    return default
+
+
+def parse_active_scan_interval(value: str | None) -> timedelta:
+    """Parse the active-polling interval, defaulting to 60 s, floored at 30 s."""
+    interval = parse_scan_interval(value, DEFAULT_ACTIVE_SCAN_INTERVAL)
+    return max(interval, MIN_ACTIVE_SCAN_INTERVAL)
+
+
+# Activities that warrant the faster active-polling interval.
+_POLL_FAST_ACTIVITIES = (
+    VacuumActivity.CLEANING,
+    VacuumActivity.RETURNING,
+    VacuumActivity.PAUSED,
+)
+
+
+def next_update_interval(
+    status: dict[str, Vacuum],
+    idle_interval: timedelta | None,
+    active_interval: timedelta,
+) -> timedelta | None:
+    """Return the interval until the next poll.
+
+    ``None`` (polling disabled) stays ``None``. Otherwise poll at the active
+    interval while any vacuum is busy, and at the idle interval when all are
+    docked or idle.
+    """
+    if idle_interval is None:
+        return None
+    busy = any(
+        wyze_mode_to_activity(getattr(vac, "mode", None)) in _POLL_FAST_ACTIVITIES
+        for vac in status.values()
+    )
+    return min(idle_interval, active_interval) if busy else idle_interval
 
 
 def wyze_mode_to_activity(mode: VacuumMode | None) -> VacuumActivity | None:
@@ -142,6 +183,7 @@ class WyzeVacuumCoordinator(DataUpdateCoordinator[WyzeVacuumData]):
         entry: SimpleWyzeVacConfigEntry,
         auth: WyzeAuth,
         update_interval: timedelta | None,
+        active_interval: timedelta = DEFAULT_ACTIVE_SCAN_INTERVAL,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -153,6 +195,8 @@ class WyzeVacuumCoordinator(DataUpdateCoordinator[WyzeVacuumData]):
         )
         self._entry = entry
         self._auth = auth
+        self._idle_interval = update_interval
+        self._active_interval = active_interval
 
     @property
     def auth(self) -> WyzeAuth:
@@ -160,6 +204,14 @@ class WyzeVacuumCoordinator(DataUpdateCoordinator[WyzeVacuumData]):
         return self._auth
 
     async def _async_update_data(self) -> WyzeVacuumData:
+        """Fetch fresh data and pick the interval until the next poll."""
+        data = await self._async_fetch_data()
+        self.update_interval = next_update_interval(
+            data.status, self._idle_interval, self._active_interval
+        )
+        return data
+
+    async def _async_fetch_data(self) -> WyzeVacuumData:
         """Fetch status, maps, map images and last-clean records."""
         vacuums = self._entry.runtime_data.vacuums
 

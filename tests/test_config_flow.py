@@ -12,6 +12,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from wyze_sdk.errors import WyzeClientConfigurationError, WyzeClientError
 
 from custom_components.simple_wyze_vac.const import (
+    CONF_ACTIVE_SCAN_INTERVAL,
     CONF_KEY_ID,
     CONF_POLLING,
     CONF_TOTP,
@@ -373,4 +374,8 @@ async def test_options_flow_updates_polling_settings(hass: HomeAssistant) -> Non
         user_input={CONF_POLLING: True, WYZE_SCAN_INTERVAL: "01:30:00"},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_POLLING: True, WYZE_SCAN_INTERVAL: "01:30:00"}
+    assert entry.options == {
+        CONF_POLLING: True,
+        WYZE_SCAN_INTERVAL: "01:30:00",
+        CONF_ACTIVE_SCAN_INTERVAL: "00:01:00",
+    }

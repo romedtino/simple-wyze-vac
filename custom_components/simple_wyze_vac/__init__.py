@@ -14,12 +14,17 @@ import requests
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 
 from wyze_sdk.models.devices import Vacuum
 
 from .auth import WyzeAuth
-from .const import CONF_POLLING, WYZE_SCAN_INTERVAL
-from .coordinator import WyzeVacuumCoordinator, parse_scan_interval
+from .const import CONF_ACTIVE_SCAN_INTERVAL, CONF_POLLING, DOMAIN, WYZE_SCAN_INTERVAL
+from .coordinator import (
+    WyzeVacuumCoordinator,
+    parse_active_scan_interval,
+    parse_scan_interval,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -137,12 +142,29 @@ async def async_setup_entry(
         else None
     )
 
-    coordinator = WyzeVacuumCoordinator(hass, entry, auth, update_interval)
+    active_interval = parse_active_scan_interval(
+        entry.options.get(CONF_ACTIVE_SCAN_INTERVAL)
+    )
+
+    coordinator = WyzeVacuumCoordinator(
+        hass, entry, auth, update_interval, active_interval
+    )
     entry.runtime_data.coordinator = coordinator
     await coordinator.async_config_entry_first_refresh()
     entry.async_on_unload(coordinator.async_shutdown)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Drop devices this entry no longer creates, such as the separate
+    # "<name>_battery" device that 1.x made for the battery sensor.
+    current = _current_device_ids(entry)
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if not device.identifiers & current:
+            _LOGGER.info("Removing stale device %s", device.name)
+            registry.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )
 
     # Persisting tokens writes to entry.data, which fires update listeners
     # too — only reload when the *options* actually changed.
@@ -159,6 +181,22 @@ async def async_setup_entry(
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     return True
+
+
+def _current_device_ids(entry: SimpleWyzeVacConfigEntry) -> set[tuple[str, str]]:
+    """Return the device identifiers for the vacuums still on the account."""
+    runtime = getattr(entry, "runtime_data", None)
+    vacuums = runtime.vacuums if runtime else []
+    return {(DOMAIN, vacuum.mac) for vacuum in vacuums}
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    entry: SimpleWyzeVacConfigEntry,
+    device: dr.DeviceEntry,
+) -> bool:
+    """Let the UI delete a device, unless it is a vacuum still on the account."""
+    return not device.identifiers & _current_device_ids(entry)
 
 
 async def async_unload_entry(
