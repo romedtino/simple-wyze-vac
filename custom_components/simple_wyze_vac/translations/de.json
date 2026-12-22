@@ -1,0 +1,34 @@
+{
+    "config": {
+        "abort": {
+            "already_configured": "Simple Wyze Vac ist bereits eingerichtet."
+        },
+        "error": {
+            "auth_error": "Anmeldung fehlgeschlagen. Prüfe deinen Benutzernamen und dein Passwort."
+        },
+        "step": {
+            "user": {
+                "title": "Wyze-Zugangsdaten",
+                "data": {
+                    "username": "Benutzername",
+                    "password": "Passwort",
+                    "key_id": "ID des Wyze-API-Schlüssels",
+                    "api_key": "Wyze-API-Authentifizierungsschlüssel",
+                    "totp": "Base32-Schlüssel (NICHT die 6 Ziffern aus der Authenticator-App). Wenn du unsicher bist, lass dieses Feld leer."
+                }
+            }
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "title": "Optionen für Simple Wyze Vac",
+                "data": {
+                    "poll": "Regelmäßige Abfragen aktivieren (True/False)",
+                    "scan_interval": "HH:MM:SS"
+                }
+            }
+        }
+    },
+    "title": "Simple Wyze Vac"
+}
