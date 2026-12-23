@@ -1,48 +1,46 @@
-import logging
-import voluptuous as vol
-import asyncio
+"""The Simple Wyze Vacuum integration."""
 
+from __future__ import annotations
+
+import logging
 import ssl
 import tempfile
 import urllib.request
-
-from datetime import timedelta
+from dataclasses import dataclass, field
 from functools import lru_cache
 
-
-import homeassistant.helpers.config_validation as cv
+import requests
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant import core
-from homeassistant.helpers import discovery
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 
-from homeassistant.const import (
-    CONF_USERNAME,
-    CONF_PASSWORD,
-    CONF_API_KEY,
-    CONF_SCAN_INTERVAL
+from wyze_sdk.models.devices import Vacuum
+
+from .auth import WyzeAuth
+from .const import CONF_ACTIVE_SCAN_INTERVAL, CONF_POLLING, DOMAIN, WYZE_SCAN_INTERVAL
+from .coordinator import (
+    WyzeVacuumCoordinator,
+    parse_active_scan_interval,
+    parse_scan_interval,
 )
-
-from .const import (
-    CONF_TOTP,
-    CONF_KEY_ID,
-    DOMAIN, 
-    WYZE_VAC_CLIENT, 
-    WYZE_VACUUMS, 
-    WYZE_USERNAME, 
-    WYZE_PASSWORD, 
-    CONF_POLLING, 
-    WYZE_SCAN_INTERVAL
-)
-
-
-from wyze_sdk import Client
 
 _LOGGER = logging.getLogger(__name__)
 
-# List of platforms to support. There should be a matching .py file for each,
-# eg <cover.py> and <sensor.py>
-PLATFORMS: list[str] = ["vacuum", "switch", "camera", "sensor"]
+PLATFORMS: list[str] = ["vacuum", "camera", "sensor"]
+
+
+@dataclass
+class WyzeVacRuntimeData:
+    """Runtime data for one Simple Wyze Vacuum config entry."""
+
+    auth: WyzeAuth
+    vacuums: list[Vacuum] = field(default_factory=list)
+    coordinator: WyzeVacuumCoordinator | None = None
+
+
+type SimpleWyzeVacConfigEntry = ConfigEntry[WyzeVacRuntimeData]
 
 
 @lru_cache(maxsize=1)
@@ -60,7 +58,7 @@ def _patch_wyze_sdk_ssl() -> str | None:
     found, in which case the SDK falls back to certifi and will fail.
     """
     import os
-    import ssl
+
     from wyze_sdk.service import base as wyze_base
 
     candidates = [
@@ -78,16 +76,20 @@ def _patch_wyze_sdk_ssl() -> str | None:
         return None
 
     context = ssl._create_unverified_context()
-    with urllib.request.urlopen("https://cacerts.digicert.com/DigiCertGlobalRootCA.crt.pem", context=context) as response:
-        cert_data = response.read().decode('utf-8')
+    with urllib.request.urlopen(
+        "https://cacerts.digicert.com/DigiCertGlobalRootCA.crt.pem",
+        context=context,
+    ) as response:
+        cert_data = response.read().decode("utf-8")
 
-    with open(bundle, 'r') as f:
+    with open(bundle) as f:
         base_bundle = f.read()
 
-    with tempfile.NamedTemporaryFile(delete=False, mode='w', suffix='.pem') as temp_bundle:
-        temp_bundle.write(base_bundle + '\n' + cert_data)
+    with tempfile.NamedTemporaryFile(
+        delete=False, mode="w", suffix=".pem"
+    ) as temp_bundle:
+        temp_bundle.write(base_bundle + "\n" + cert_data)
         temp_bundle_path = temp_bundle.name
-
 
     original_do_request = wyze_base.BaseServiceClient._do_request
 
@@ -96,120 +98,114 @@ def _patch_wyze_sdk_ssl() -> str | None:
         return original_do_request(self, session, request)
 
     wyze_base.BaseServiceClient._do_request = _do_request_with_system_ca
-    _LOGGER.info("Routed wyze_sdk SSL verification through system CA bundle: %s", temp_bundle_path)
+    _LOGGER.info(
+        "Routed wyze_sdk SSL verification through system CA bundle: %s",
+        temp_bundle_path,
+    )
     return temp_bundle_path
 
 
-async def async_setup_entry(hass: core.HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Hello World from a config entry."""
-    await hass.async_add_executor_job(_patch_wyze_sdk_ssl)
+async def async_setup_entry(
+    hass: HomeAssistant, entry: SimpleWyzeVacConfigEntry
+) -> bool:
+    """Set up Simple Wyze Vacuum from a config entry."""
+    try:
+        await hass.async_add_executor_job(_patch_wyze_sdk_ssl)
+    except OSError as err:
+        # Non-fatal: without the patch wyze_sdk falls back to certifi, which
+        # fails with a retryable SSL error on HA 2026.4+.
+        _LOGGER.warning("Could not patch wyze_sdk SSL verification: %s", err)
 
-    # Store an instance of the "connecting" class that does the work of speaking
-    # with your actual devices.
-    username = entry.data.get(CONF_USERNAME)
-    password = entry.data.get(CONF_PASSWORD)
-    key_id = entry.data.get(CONF_KEY_ID)
-    api_key = entry.data.get(CONF_API_KEY)
-    totp = entry.data.get(CONF_TOTP) if entry.data.get(CONF_TOTP) else None
+    auth = WyzeAuth(hass, entry)
+    try:
+        vacuums = await auth.async_connect()
+    except requests.RequestException as err:
+        raise ConfigEntryNotReady(
+            f"Could not reach the Wyze API: {err}"
+        ) from err
 
-    client = await hass.async_add_executor_job(Client, None, None, username, password, key_id, api_key, totp)
+    entry.runtime_data = WyzeVacRuntimeData(auth=auth, vacuums=vacuums)
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = client
-
-    hass.data[WYZE_VACUUMS] = []
-
-    hass.data[WYZE_USERNAME] = username
-    hass.data[WYZE_PASSWORD] = password
-    hass.data[CONF_KEY_ID] = key_id
-    hass.data[CONF_API_KEY] = api_key
-    hass.data[CONF_TOTP] = totp
-    hass.data[CONF_POLLING] = entry.options.get(CONF_POLLING)
-    hass.data[WYZE_SCAN_INTERVAL] = entry.options.get(CONF_SCAN_INTERVAL)
-
-    device_list = await hass.async_add_executor_job(client.vacuums.list)
-    for device in device_list:
+    for device in vacuums:
         _LOGGER.info(
-            "Discovered Wyze device on account: %s with ID %s",
-            username,
+            "Discovered Wyze vacuum %s (%s)",
+            device.nickname,
             device.mac,
         )
 
-        vac_info = await hass.async_add_executor_job(lambda: client.vacuums.info(device_mac=device.mac))
+    # Polling is opt-in: without it the coordinator only refreshes on
+    # demand (after commands, reloads and the initial refresh).
+    polling = entry.options.get(CONF_POLLING, False)
+    update_interval = (
+        parse_scan_interval(entry.options.get(WYZE_SCAN_INTERVAL))
+        if polling
+        else None
+    )
 
-        try:
-            rooms = []
-            maps = await hass.async_add_executor_job(lambda: client.vacuums.get_maps(device_mac=device.mac))
-            room_manager = SWVRoomManager({})
-            for map in maps:
-                if map.rooms:
-                    rooms = rooms + map.rooms
-            room_manager = SWVRoomManager(rooms)
-                    
-        except Exception as err:
-            _LOGGER.warn("Failed to query vacuum rooms. If your firmware is higher than 1.6.113, rooms is currently not supported. Exception: " +  str(err))
-            room_manager = SWVRoomManager({})
+    active_interval = parse_active_scan_interval(
+        entry.options.get(CONF_ACTIVE_SCAN_INTERVAL)
+    )
 
-        payload = {
-            "mac": device.mac,
-            "model": device.product.model,
-            "name": device.nickname,
-            "suction": vac_info.clean_level.describe(),
-            "filter": vac_info.supplies.filter.remaining,
-            "main_brush": vac_info.supplies.main_brush.remaining,
-            "side_brush": vac_info.supplies.side_brush.remaining,
-            "room_manager": room_manager,
-            "battery": WyzeBattery(vac_info.voltage)
-        }
+    coordinator = WyzeVacuumCoordinator(
+        hass, entry, auth, update_interval, active_interval
+    )
+    entry.runtime_data.coordinator = coordinator
+    await coordinator.async_config_entry_first_refresh()
+    entry.async_on_unload(coordinator.async_shutdown)
 
-        hass.data[WYZE_VACUUMS].append(payload)
-
-    # This creates each HA object for each platform your device requires.
-    # It's done by calling the `async_setup_entry` function in each platform module.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    entry.async_on_unload(entry.add_update_listener(update_listener))
+    # Drop devices this entry no longer creates, such as the separate
+    # "<name>_battery" device that 1.x made for the battery sensor.
+    current = _current_device_ids(entry)
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if not device.identifiers & current:
+            _LOGGER.info("Removing stale device %s", device.name)
+            registry.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )
+
+    # Persisting tokens writes to entry.data, which fires update listeners
+    # too — only reload when the *options* actually changed.
+    options_at_setup = dict(entry.options)
+
+    async def _async_update_listener(
+        hass: HomeAssistant, entry: ConfigEntry
+    ) -> None:
+        """Reload the entry when its options change."""
+        if dict(entry.options) == options_at_setup:
+            return
+        await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
     return True
 
-async def async_unload_entry(hass: core.HomeAssistant, entry: ConfigEntry) -> bool:
+
+def _current_device_ids(entry: SimpleWyzeVacConfigEntry) -> set[tuple[str, str]]:
+    """Return the device identifiers for the vacuums still on the account."""
+    runtime = getattr(entry, "runtime_data", None)
+    vacuums = runtime.vacuums if runtime else []
+    return {(DOMAIN, vacuum.mac) for vacuum in vacuums}
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant,
+    entry: SimpleWyzeVacConfigEntry,
+    device: dr.DeviceEntry,
+) -> bool:
+    """Let the UI delete a device, unless it is a vacuum still on the account."""
+    return not device.identifiers & _current_device_ids(entry)
+
+
+async def async_unload_entry(
+    hass: HomeAssistant, entry: SimpleWyzeVacConfigEntry
+) -> bool:
     """Unload a config entry."""
-    # This is called when an entry/configured device is to be removed. The class
-    # needs to unload itself, and remove callbacks. See the classes for further
-    # details
-    unload_ok = all(
-        await asyncio.gather(
-            *[
-                hass.config_entries.async_forward_entry_unload(entry, component)
-                for component in PLATFORMS
-            ]
-        )
+    unload_ok = await hass.config_entries.async_unload_platforms(
+        entry, PLATFORMS
     )
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-
+        entry.runtime_data = None
     return unload_ok
-
-async def update_listener(hass, entry):
-    """Handle options update."""
-    await hass.config_entries.async_reload(entry.entry_id)
-
-class SWVRoomManager:
-    def __init__(self, rooms):
-        self._rooms = {}
-        for room in rooms:
-            self._rooms[room.name] = True
-    
-    @property
-    def rooms(self):
-        return self._rooms
-
-    def set(self, room_name):
-        self._rooms[room_name] = True
-
-    def clear(self, room_name):
-        self._rooms[room_name] = False
-
-class WyzeBattery:
-
-    def __init__(self, value=0):
-        self.value = value
-    

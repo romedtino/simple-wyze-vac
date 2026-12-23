@@ -1,10 +1,24 @@
+"""Constants for the Simple Wyze Vacuum integration."""
+
+from datetime import timedelta
+
 DOMAIN = "simple_wyze_vac"
-WYZE_VAC_CLIENT = "simple_wyze_vac_client"
-WYZE_VACUUMS = "simple_wyze_vacuums"
-WYZE_USERNAME = "simple_wyze_vac_username"
-WYZE_PASSWORD = "simple_wyze_vac_password"
-WYZE_SCAN_INTERVAL = "simple_wyze_vac_scan_interval"
-CONF_POLLING = "poll"
-CONF_TOTP = "totp"
+
+# Config-entry data keys
 CONF_KEY_ID = "key_id"
 CONF_API_KEY = "api_key"
+CONF_TOTP = "totp"
+
+# Options keys
+CONF_POLLING = "poll"
+WYZE_SCAN_INTERVAL = "scan_interval"
+CONF_ACTIVE_SCAN_INTERVAL = "active_scan_interval"
+
+# Default polling interval when polling is enabled without a configured one.
+DEFAULT_SCAN_INTERVAL = timedelta(hours=4)
+
+# While a vacuum is cleaning, returning or paused, poll at this faster
+# interval instead, so progress shows up promptly. Floored to stay well
+# clear of Wyze's rate limit.
+DEFAULT_ACTIVE_SCAN_INTERVAL = timedelta(minutes=1)
+MIN_ACTIVE_SCAN_INTERVAL = timedelta(seconds=30)

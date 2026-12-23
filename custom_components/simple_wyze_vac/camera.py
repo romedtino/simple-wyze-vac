@@ -1,41 +1,39 @@
-import logging
+"""Support for the Wyze vacuum map camera platform."""
 
-from .const import WYZE_VACUUMS, \
-                   DOMAIN
+from __future__ import annotations
 
 from homeassistant.components.local_file.camera import LocalFile
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-_LOGGER = logging.getLogger(__name__)
+from wyze_sdk.models.devices import Vacuum
+
+from . import SimpleWyzeVacConfigEntry
+from .coordinator import device_info_for, map_image_path
 
 
-async def async_setup_entry(hass, config_entry, async_add_entities):
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: SimpleWyzeVacConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the Wyze vacuum map camera platform."""
+    runtime = entry.runtime_data
+    async_add_entities(WyzeVacuumMapCamera(hass, vacuum) for vacuum in runtime.vacuums)
 
-    cameras = []
-    for pl in hass.data[WYZE_VACUUMS]:
-        cameras.append(SWVCamera(pl,f"www/{DOMAIN}/{pl['name']}_last_map.jpg"))
 
-    async_add_entities(cameras)
+class WyzeVacuumMapCamera(LocalFile):
+    """Show the latest map image downloaded by the coordinator.
 
-class SWVCamera(LocalFile):
-    def __init__(self, pl, file_path):
-        unique_id = "swv_" + pl["name"] + "_camera"
-        super().__init__(pl["name"], file_path, unique_id)
-        self._model = pl["model"]
+    The image file is refreshed on every coordinator update; the camera
+    serves it on demand, so the view is always up to date.
+    """
 
-    @property
-    def name(self):
-        return self._attr_name + " Camera"
-
-    @property
-    def unique_id(self):
-        return "swv_" + self._attr_name + "_camera"
-
-    @property
-    def device_info(self):
-        """Return device registry information for this entity."""
-        return {
-            "identifiers": {(DOMAIN, self._attr_name)},
-            "name": self._attr_name,
-            "manufacturer": "Wyze Inc.",
-            "model": self._model,
-        }
+    def __init__(self, hass: HomeAssistant, vacuum: Vacuum) -> None:
+        """Initialize the map camera."""
+        super().__init__(
+            name=f"{vacuum.nickname} Map",
+            file_path=map_image_path(hass, vacuum.mac),
+            unique_id=f"{vacuum.mac}_map",
+        )
+        self._attr_device_info = device_info_for(vacuum)
