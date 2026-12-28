@@ -1,6 +1,9 @@
 pytest
 pytest-cov
 pytest-homeassistant-custom-component
+# pytest-homeassistant-custom-component 0.13.375's Bluetooth fixture
+# expects habluetooth.util.recover_adapter, removed in habluetooth 10.
+habluetooth<10
 # HA's camera component imports turbojpeg at module load; it is not in
 # pytest-homeassistant-custom-component's dependency tree.
 PyTurboJPEG
