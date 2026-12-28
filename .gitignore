@@ -1,0 +1,8 @@
+# Python / test artifacts
+__pycache__/
+*.py[cod]
+.coverage
+.pytest_cache/
+
+# Sandbox Home Assistant state (see docker-compose.yml)
+/config/

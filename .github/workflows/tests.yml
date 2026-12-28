@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, improve-2026]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same branch cancels its own in-flight run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          # The current pytest-homeassistant-custom-component requires
+          # Python >=3.14; wyze-sdk 2.3.18 supports <3.15. HA 2026.12
+          # (the production line) runs 3.14 as well.
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.test.txt
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.test.txt
+
+      - name: Lint (pyflakes)
+        run: pyflakes custom_components tests
+
+      - name: Run pytest
+        # setup.cfg supplies testpaths, asyncio_mode and --cov.
+        run: pytest

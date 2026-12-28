@@ -1,3 +1,10 @@
 pytest
-pytest-cov==2.9.0
+pytest-cov
 pytest-homeassistant-custom-component
+# HA's camera component imports turbojpeg at module load; it is not in
+# pytest-homeassistant-custom-component's dependency tree.
+PyTurboJPEG
+# pre-commit's black/flake8/bandit hooks never match custom_components/,
+# so pyflakes is the lint CI actually runs.
+pyflakes
+wyze-sdk==2.3.18

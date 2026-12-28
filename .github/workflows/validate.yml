@@ -1,0 +1,27 @@
+name: Validate
+
+# HACS repository validation (https://hacs.xyz/docs/publish/action/).
+# The action is API-driven: it validates the pushed branch (or the PR
+# head for pull requests) plus repository-level metadata.
+on:
+  push:
+    branches: [main, improve-2026]
+  pull_request:
+    branches: [main]
+  # Catches drift in the HACS validation schema itself.
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate-hacs:
+    name: HACS validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: HACS validation
+        uses: hacs/action@main
+        with:
+          category: integration
